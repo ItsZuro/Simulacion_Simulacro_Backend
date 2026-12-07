@@ -1,4 +1,6 @@
 from app.routers.training import router as training_router
+from app.routers.simulation_event import router as event_router
+from app.routers.evaluation import router as evaluation_router
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -6,6 +8,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
 from app.core.database import engine
+from app.core.security import validate_production_settings
+
+validate_production_settings()
 
 
 app = FastAPI(
@@ -21,12 +26,16 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    app.include_router(training_router),
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.include_router(training_router)
+app.include_router(event_router)
+app.include_router(evaluation_router)
 
 
 @app.get("/", tags=["General"])
@@ -54,14 +63,11 @@ def database_health():
 
         return {
             "status": "healthy",
-            "database": "PostgreSQL",
-            "provider": "Neon",
+            "database": engine.dialect.name,
             "connected": True,
         }
 
-    except SQLAlchemyError as e:
-        print("ERROR POSTGRESQL:", str(e))
-
+    except SQLAlchemyError:
         raise HTTPException(
             status_code=503,
             detail="No se pudo conectar a PostgreSQL",

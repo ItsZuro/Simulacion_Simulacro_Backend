@@ -1,0 +1,64 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: cebe_ci
+          POSTGRES_USER: cebe
+          POSTGRES_PASSWORD: ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cebe -d cebe_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://cebe:ci_only@127.0.0.1:5432/cebe_ci
+      APP_ENV: test
+      DEBUG: "false"
+      OPENAI_API_KEY: ""
+      TRAINING_API_KEY: ci_training_key
+      EVALUATION_API_KEY: ci_evaluation_key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Apply PostgreSQL migrations
+        run: python -m alembic upgrade head
+      - name: Verify schema
+        run: python -m alembic check
+      - name: Run isolated API tests
+        run: python -m pytest -q
+      - name: Build Docker image
+        run: docker build -t cebe-backend:ci .
+      - name: Smoke test container against PostgreSQL
+        run: |
+          docker run -d --name cebe-ci --network host \
+            -e DATABASE_URL -e APP_ENV -e DEBUG \
+            -e TRAINING_API_KEY -e EVALUATION_API_KEY \
+            cebe-backend:ci
+          trap 'docker logs cebe-ci; docker rm -f cebe-ci' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8000/health/db; then exit 0; fi
+            sleep 2
+          done
+          exit 1

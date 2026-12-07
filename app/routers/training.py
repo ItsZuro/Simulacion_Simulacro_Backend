@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_training_key
 from app.schemas.training import (
     ParticipantCreate,
     ParticipantResponse,
@@ -14,7 +15,7 @@ from app.schemas.training import (
 from app.services.training import TrainingService
 
 
-router = APIRouter(prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_training_key)])
 
 
 @router.post(

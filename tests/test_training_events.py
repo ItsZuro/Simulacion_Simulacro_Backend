@@ -189,3 +189,95 @@ def test_unity_fire_and_invalid_payload(client):
     invalid["events"] = invalid["events"][:1]
     assert client.post("/api/v1/training-sync", json=invalid).status_code == 422
     assert client.post("/api/v1/training-sync", json=sync_payload(), headers={"X-Training-Key": ""}).status_code == 401
+
+
+@pytest.fixture
+def account_config(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "AUTH_JWT_SECRET", "test-auth-secret-" + "x" * 40)
+    monkeypatch.setattr(settings, "AUTH_PUBLIC_REGISTRATION", True)
+    monkeypatch.setattr(settings, "AUTH_ACCOUNT_EVALUATION", True)
+    monkeypatch.setattr(settings, "AI_ACCOUNT_DAILY_LIMIT", 1)
+    return settings
+
+
+def register_and_login(client, username):
+    credentials = {"username": username, "password": "a-strong-test-password"}
+    registered = client.post("/api/v1/auth/register", json=credentials)
+    assert registered.status_code == 201, registered.text
+    assert registered.json()["role"] == "participant"
+    assert "password_hash" not in registered.json()
+    response = client.post("/api/v1/auth/login", json=credentials)
+    assert response.status_code == 200, response.text
+    token = response.json()["access_token"]
+    assert response.headers["Cache-Control"] == "no-store"
+    return response.json()["account"], {"Authorization": "Bearer " + token, "X-Training-Key": ""}
+
+
+def test_account_registration_login_and_revocation(client, account_config):
+    account_config.AUTH_PUBLIC_REGISTRATION = False
+    assert client.post("/api/v1/auth/register", json={"username": "tester", "password": "a-strong-test-password"}).status_code == 403
+    account_config.AUTH_PUBLIC_REGISTRATION = True
+    injected = client.post("/api/v1/auth/register", json={"username": "tester", "password": "a-strong-test-password", "role": "admin"})
+    assert injected.status_code == 422
+    assert "a-strong-test-password" not in injected.text
+    account, headers = register_and_login(client, "Tester")
+    assert account["username"] == "tester"
+    assert client.post("/api/v1/auth/register", json={"username": "tester", "password": "a-strong-test-password"}).status_code == 409
+    assert client.post("/api/v1/auth/login", json={"username": "tester", "password": "incorrect"}).status_code == 401
+    assert client.get("/api/v1/auth/me", headers=headers).json()["id"] == account["id"]
+    assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer broken"}).status_code == 401
+    assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+
+def test_account_training_isolation(client, account_config, evaluator, monkeypatch):
+    first, first_headers = register_and_login(client, "first")
+    second, second_headers = register_and_login(client, "second")
+    data = sync_payload()
+    data.update(participant_id=first["participant_id"], alias=first["username"])
+    sync = "/api/v1/me/training-sync"
+    assert client.post(sync, json=data, headers=second_headers).status_code == 403
+    assert client.post(sync, json=data, headers=first_headers).status_code == 201
+    assert client.post(sync, json=data, headers=first_headers).status_code == 200
+    path = "/api/v1/me/sessions/" + data["session_id"]
+    assert client.get("/api/v1/me/sessions", headers=first_headers).json()[0]["id"] == data["session_id"]
+    assert client.get("/api/v1/me/sessions", headers=second_headers).json() == []
+    for suffix in ("", "/events", "/evaluation"):
+        assert client.get(path + suffix, headers=second_headers).status_code == 404
+    assert client.post(path + "/evaluation", headers=second_headers).status_code == 404
+    assert client.get("/api/v1/admin/sessions", headers=first_headers).status_code == 403
+    monkeypatch.setattr(account_config, "AI_DAILY_LIMIT", 2)
+    assert client.post(path + "/evaluation", headers=first_headers).status_code == 201
+    assert client.post(path + "/evaluation", headers=first_headers).status_code == 200
+    second_data = sync_payload()
+    second_data.update(participant_id=first["participant_id"], alias=first["username"])
+    assert client.post(sync, json=second_data, headers=first_headers).status_code == 201
+    assert client.post("/api/v1/me/sessions/" + second_data["session_id"] + "/evaluation", headers=first_headers).status_code == 429
+    third = sync_payload()
+    third.update(participant_id=second["participant_id"], alias=second["username"])
+    assert client.post(sync, json=third, headers=second_headers).status_code == 201
+    assert client.post("/api/v1/me/sessions/" + third["session_id"] + "/evaluation", headers=second_headers).status_code == 201
+    assert len(evaluator) == 2
+
+
+def test_admin_and_login_rate_limit(client, account_config):
+    from app.core.account_auth import create_account
+    from app.core.database import get_db
+    from app.main import app
+
+    generator = app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        create_account(db, "operator", "a-strong-admin-password", "admin")
+    finally:
+        generator.close()
+    login = client.post("/api/v1/auth/login", json={"username": "operator", "password": "a-strong-admin-password"})
+    assert login.status_code == 200
+    headers = {"Authorization": "Bearer " + login.json()["access_token"], "X-Training-Key": ""}
+    assert login.json()["account"]["role"] == "admin"
+    assert client.get("/api/v1/admin/participants", headers=headers).status_code == 200
+    assert client.get("/api/v1/admin/sessions", headers=headers).status_code == 200
+    for _ in range(8):
+        assert client.post("/api/v1/auth/login", json={"username": "unknown", "password": "incorrect"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"username": "unknown", "password": "incorrect"}).status_code == 429

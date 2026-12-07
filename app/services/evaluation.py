@@ -58,7 +58,7 @@ class EvaluationService:
             raise HTTPException(404, "Evaluacion no encontrada")
         return result
 
-    def generate(self, session_id: UUID):
+    def generate(self, session_id: UUID, account_id: UUID | None = None):
         session = self.training.get_session_for_update(session_id)
         if session is None:
             raise HTTPException(404, "Simulacion no encontrada")
@@ -93,7 +93,11 @@ class EvaluationService:
             "events_total": sum(counts.values()),
             "sample_truncated": len(sample) < sum(counts.values()),
         }
+        if account_id is not None and not self.repository.reserve_account_request(account_id, now.date(), settings.AI_ACCOUNT_DAILY_LIMIT):
+            self.db.rollback()
+            raise HTTPException(429, "Limite diario de IA de la cuenta alcanzado")
         if not self.repository.reserve_request(now.date(), settings.AI_DAILY_LIMIT):
+            self.db.rollback()
             raise HTTPException(429, "Limite diario de solicitudes IA alcanzado")
         attempt = uuid4()
         if evaluation is None:

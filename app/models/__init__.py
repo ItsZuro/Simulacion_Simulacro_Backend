@@ -4,4 +4,6 @@ from app.models.simulation_event import SimulationEvent
 
 from app.models.evaluation import AIEvaluation, AIUsageDaily
 
-__all__ = ["Participant", "SimulationSession", "SimulationEvent", "AIEvaluation", "AIUsageDaily"]
+from app.models.account import Account, AccountSession, AuthRateLimit, AccountAIUsage
+
+__all__ = ["Account", "AccountSession", "AuthRateLimit", "AccountAIUsage", "Participant", "SimulationSession", "SimulationEvent", "AIEvaluation", "AIUsageDaily"]

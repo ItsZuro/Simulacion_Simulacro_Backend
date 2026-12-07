@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     TRAINING_API_KEY: str = ""
     UNITY_AUTO_EVALUATE: bool = False
 
+    AUTH_JWT_SECRET: str = ""
+    AUTH_ACCESS_MINUTES: int = Field(default=30, ge=5, le=120)
+    AUTH_PUBLIC_REGISTRATION: bool = False
+    AUTH_ACCOUNT_EVALUATION: bool = False
+    AI_ACCOUNT_DAILY_LIMIT: int = Field(default=3, ge=0, le=100)
+
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
     model_config = SettingsConfigDict(

@@ -55,3 +55,38 @@ POST /api/v1/training-sync/{session_id}/evaluation permite solicitar una evaluac
 con la clave de entrenamiento solo si UNITY_AUTO_EVALUATE=true. Por defecto esta desactivado.
 El limite diario y la reutilizacion de evaluaciones se mantienen. No entregar las claves de
 OpenAI ni del evaluador a Unity. La clave de entrenamiento es para operadores de la demo.
+
+
+## Cuentas para la web y el launcher
+
+Configurar AUTH_JWT_SECRET con un secreto aleatorio independiente de las otras claves:
+`python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+Por defecto, las rutas de cuentas estan deshabilitadas si falta el secreto.
+AUTH_PUBLIC_REGISTRATION=false mantiene cerrado el registro publico hasta habilitarlo.
+AUTH_ACCESS_MINUTES=30 define la duracion del JWT; el cierre de sesion lo revoca en la base.
+AUTH_ACCOUNT_EVALUATION=false bloquea nuevas evaluaciones desde cuentas hasta habilitarlas.
+AI_ACCOUNT_DAILY_LIMIT=3 limita los intentos por cuenta y dia UTC, ademas del limite global AI_DAILY_LIMIT.
+
+Despues de aplicar las migraciones, crear un administrador desde una terminal confiable:
+`python -m app.create_account administrador --role admin`.
+La contrasena se pide sin mostrarla. Usar una conexion a la base correcta y no publicar .env.
+Para pruebas cerradas, crear tambien una cuenta con --role participant.
+
+- POST /api/v1/auth/register: username, password (12-128 caracteres; no recibe rol).
+- POST /api/v1/auth/login: username, password; devuelve access_token, expires_in y account.
+- GET /api/v1/auth/me y POST /api/v1/auth/logout: Authorization: Bearer <token>.
+- GET /api/v1/me/sessions, /me/sessions/{id}, /me/sessions/{id}/events y /me/sessions/{id}/evaluation:
+  solo los datos propios; POST /me/sessions/{id}/evaluation solicita una evaluacion si esta habilitada.
+- POST /api/v1/me/training-sync: mismo payload de Unity, pero requiere Bearer y el participant_id
+  y alias deben coincidir con la cuenta autenticada.
+- GET /api/v1/admin/participants, /admin/sessions y detalles/eventos/evaluacion: solo administradores.
+
+Las rutas existentes protegidas por las claves de operador se conservan para Unity de escritorio
+en la demostracion. No distribuir esas claves ni incluirlas en un instalador o variable VITE_.
+Las sesiones antiguas no se adjudican automaticamente a las nuevas cuentas; su asociacion
+requiere una migracion verificada por un operador.
+La telemetria enviada desde un cliente es declarativa, no prueba certificada del comportamiento real.
+El JWT no se renueva automaticamente; el usuario debe volver a iniciar sesion al expirar.
+Los limites de acceso basicos en base de datos protegen contra intentos repetidos, pero antes
+de abrir el registro al publico deben revisarse proteccion de abuso distribuido, recuperacion de
+cuentas, privacidad, verificacion de identidad si procede y almacenamiento seguro de tokens.

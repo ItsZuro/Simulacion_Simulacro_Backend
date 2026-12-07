@@ -1,0 +1,68 @@
+from app.routers.training import router as training_router
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.core.config import settings
+from app.core.database import engine
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    description=(
+        "API REST para la gestión de entrenamientos, "
+        "simulaciones de emergencia y evaluaciones "
+        "mediante inteligencia artificial."
+    ),
+    version=settings.APP_VERSION,
+    debug=settings.DEBUG,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    app.include_router(training_router),
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/", tags=["General"])
+def root():
+    return {
+        "message": "CEBE Backend API",
+        "version": settings.APP_VERSION,
+        "status": "online",
+    }
+
+
+@app.get("/health", tags=["Health"])
+def health_check():
+    return {
+        "status": "healthy",
+        "service": "cebe-backend",
+    }
+
+
+@app.get("/health/db", tags=["Health"])
+def database_health():
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        return {
+            "status": "healthy",
+            "database": "PostgreSQL",
+            "provider": "Neon",
+            "connected": True,
+        }
+
+    except SQLAlchemyError as e:
+        print("ERROR POSTGRESQL:", str(e))
+
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo conectar a PostgreSQL",
+        )

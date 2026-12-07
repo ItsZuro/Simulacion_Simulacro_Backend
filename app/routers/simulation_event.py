@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_training_key
 from app.schemas.simulation_event import EventCreate, EventResponse
 from app.services.simulation_event import EventService
 
-router = APIRouter(prefix="/api/v1", tags=["Simulation Events"])
+router = APIRouter(prefix="/api/v1", tags=["Simulation Events"], dependencies=[Depends(require_training_key)])
 
 
 @router.post(

@@ -1,24 +1,12 @@
-import hmac
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.security import APIKeyHeader
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.database import get_db
+from app.core.security import require_evaluation_key
 from app.schemas.evaluation import EvaluationResponse
 from app.services.evaluation import EvaluationService
-
-header = APIKeyHeader(name="X-Evaluation-Key", auto_error=False)
-
-
-def require_evaluation_key(key: str | None = Depends(header)):
-    if not settings.EVALUATION_API_KEY:
-        raise HTTPException(503, "Acceso al evaluador no configurado")
-    if key is None or not hmac.compare_digest(key.encode(), settings.EVALUATION_API_KEY.encode()):
-        raise HTTPException(401, "Credencial de evaluacion invalida")
-
 
 router = APIRouter(
     prefix="/api/v1", tags=["AI Evaluations"],

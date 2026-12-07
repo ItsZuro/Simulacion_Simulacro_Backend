@@ -8,6 +8,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import settings
 from app.core.database import engine
+from app.core.security import validate_production_settings
+
+validate_production_settings()
 
 
 app = FastAPI(
@@ -60,13 +63,11 @@ def database_health():
 
         return {
             "status": "healthy",
-            "database": "PostgreSQL",
-            "provider": "Neon",
+            "database": engine.dialect.name,
             "connected": True,
         }
 
     except SQLAlchemyError:
-
         raise HTTPException(
             status_code=503,
             detail="No se pudo conectar a PostgreSQL",

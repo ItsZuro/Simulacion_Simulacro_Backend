@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cebe
+      POSTGRES_USER: cebe
+      POSTGRES_PASSWORD: local_dev_only
+    volumes:
+      - cebe_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cebe -d cebe"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      APP_ENV: development
+      DEBUG: "false"
+      DATABASE_URL: postgresql+psycopg://cebe:local_dev_only@postgres:5432/cebe
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-20}
+      TRAINING_API_KEY: ${TRAINING_API_KEY:-}
+      EVALUATION_API_KEY: ${EVALUATION_API_KEY:-}
+      CORS_ORIGINS: '["http://localhost:5173"]'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  cebe_pgdata:

@@ -4,6 +4,9 @@ from uuid import uuid4
 # Never use Neon or real credentials in these isolated tests.
 os.environ["DATABASE_URL"] = "sqlite+pysqlite:///./cebe_unused_test.db"
 os.environ["APP_ENV"] = "test"
+os.environ["TRAINING_API_KEY"] = "test-training-key"
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["EVALUATION_API_KEY"] = ""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,7 +31,7 @@ def client():
             yield db
     app.dependency_overrides[get_db] = override
     try:
-        with TestClient(app) as test_client:
+        with TestClient(app, headers={"X-Training-Key": "test-training-key"}) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.clear()
@@ -128,3 +131,16 @@ def test_failed_provider_attempt_counts(client, evaluator, monkeypatch):
     assert client.post(path + "/evaluation", headers=headers).status_code == 502
     assert client.get(path + "/evaluation", headers=headers).json()["status"] == "failed"
     assert client.post(path + "/evaluation", headers=headers).status_code == 429
+
+
+def test_training_authentication(client):
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/v1/participants", headers={"X-Training-Key": ""}).status_code == 401
+    assert client.get("/api/v1/participants", headers={"X-Training-Key": "invalid"}).status_code == 401
+    assert client.get("/api/v1/participants").status_code == 200
+
+
+def test_training_key_unconfigured(client, monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "TRAINING_API_KEY", "")
+    assert client.get("/api/v1/participants").status_code == 503

@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from app.models.account import AccountAIUsage
 from app.models.evaluation import AIEvaluation, AIUsageDaily
 from app.models.simulation_event import SimulationEvent
 
@@ -44,4 +45,17 @@ class EvaluationRepository:
             set_={"requests": AIUsageDaily.requests + 1},
             where=AIUsageDaily.requests < limit,
         ).returning(AIUsageDaily.requests)
+        return self.db.scalar(statement) is not None
+
+
+    def reserve_account_request(self, account_id, day: date, limit: int) -> bool:
+        if limit <= 0:
+            return False
+        insert = {"postgresql": pg_insert, "sqlite": sqlite_insert}[self.db.get_bind().dialect.name]
+        statement = insert(AccountAIUsage).values(account_id=account_id, day=day, requests=1)
+        statement = statement.on_conflict_do_update(
+            index_elements=[AccountAIUsage.account_id, AccountAIUsage.day],
+            set_={"requests": AccountAIUsage.requests + 1},
+            where=AccountAIUsage.requests < limit,
+        ).returning(AccountAIUsage.requests)
         return self.db.scalar(statement) is not None

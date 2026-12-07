@@ -1,4 +1,5 @@
 from app.routers.training import router as training_router
+from app.routers.simulation_event import router as event_router
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -21,12 +22,15 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    app.include_router(training_router),
     allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.include_router(training_router)
+app.include_router(event_router)
 
 
 @app.get("/", tags=["General"])
@@ -59,8 +63,7 @@ def database_health():
             "connected": True,
         }
 
-    except SQLAlchemyError as e:
-        print("ERROR POSTGRESQL:", str(e))
+    except SQLAlchemyError:
 
         raise HTTPException(
             status_code=503,

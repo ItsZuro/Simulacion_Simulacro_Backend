@@ -80,3 +80,51 @@ def test_event_id_cannot_be_reused_across_sessions(client):
     data = event()
     assert client.post(first + "/events", json=data).status_code == 201
     assert client.post(second + "/events", json=data).status_code == 409
+
+
+@pytest.fixture
+def evaluator(monkeypatch):
+    from app.core.config import settings
+    from app.schemas.evaluation import AIFeedback
+    from app.services import evaluation
+    calls = []
+    def fake_feedback(payload):
+        calls.append(payload)
+        return AIFeedback(analysis="Evacuacion registrada.", recommendations=["Practicar rutas seguras."]), 100, 25
+    monkeypatch.setattr(settings, "EVALUATION_API_KEY", "test-secret")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "fake-key")
+    monkeypatch.setattr(settings, "AI_DAILY_LIMIT", 1)
+    monkeypatch.setattr(evaluation, "generate_feedback", fake_feedback)
+    return calls
+
+
+def test_evaluation_quota_and_reuse(client, evaluator):
+    headers = {"X-Evaluation-Key": "test-secret"}
+    first = start_session(client)
+    assert client.post(first + "/evaluation", headers=headers).status_code == 409
+    assert client.post(first + "/evaluation").status_code == 401
+    assert client.post(first + "/events", json={**event(), "event_type": "damage_received"}).status_code == 201
+    assert client.patch(first + "/finish", json={"status": "completed", "evacuation_time": 30}).status_code == 200
+    result = client.post(first + "/evaluation", headers=headers)
+    assert result.status_code == 201
+    assert result.json()["score"] == 90
+    assert result.json()["input_tokens"] == 100
+    assert client.post(first + "/evaluation", headers=headers).status_code == 200
+    assert client.get(first + "/evaluation", headers=headers).json()["id"] == result.json()["id"]
+    second = start_session(client)
+    assert client.patch(second + "/finish", json={"status": "failed"}).status_code == 200
+    assert client.post(second + "/evaluation", headers=headers).status_code == 429
+    assert len(evaluator) == 1
+
+
+def test_failed_provider_attempt_counts(client, evaluator, monkeypatch):
+    from app.services import evaluation
+    def fail(payload):
+        raise RuntimeError("provider error")
+    monkeypatch.setattr(evaluation, "generate_feedback", fail)
+    headers = {"X-Evaluation-Key": "test-secret"}
+    path = start_session(client)
+    assert client.patch(path + "/finish", json={"status": "failed"}).status_code == 200
+    assert client.post(path + "/evaluation", headers=headers).status_code == 502
+    assert client.get(path + "/evaluation", headers=headers).json()["status"] == "failed"
+    assert client.post(path + "/evaluation", headers=headers).status_code == 429

@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,7 +14,8 @@ class Settings(BaseSettings):
 
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4.1-mini"
-    AI_DAILY_LIMIT: int = 20
+    AI_DAILY_LIMIT: int = Field(default=20, ge=0, le=1000)
+    EVALUATION_API_KEY: str = ""
 
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 

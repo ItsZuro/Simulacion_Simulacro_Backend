@@ -27,7 +27,7 @@ class SessionCreate(BaseModel):
     magnitude: float | None = Field(
         default=None,
         ge=4,
-        le=8,
+        le=12,
         allow_inf_nan=False,
     )
 

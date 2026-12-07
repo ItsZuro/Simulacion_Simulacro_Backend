@@ -144,3 +144,48 @@ def test_training_key_unconfigured(client, monkeypatch):
     from app.core.config import settings
     monkeypatch.setattr(settings, "TRAINING_API_KEY", "")
     assert client.get("/api/v1/participants").status_code == 503
+
+
+def sync_payload():
+    return {
+        "session_id": str(uuid4()), "participant_id": str(uuid4()), "alias": "Unity_01",
+        "modality": "vr", "emergency_type": "earthquake", "magnitude": 10.0,
+        "status": "completed", "evacuation_time": 28.6,
+        "started_at": "2026-12-06T20:00:00Z", "finished_at": "2026-12-06T20:01:00Z",
+        "events": [
+            {**event(), "event_type": "earthquake_started", "elapsed_seconds": 0},
+            {**event(), "event_type": "evacuation_completed", "elapsed_seconds": 60},
+        ],
+    }
+
+
+def test_unity_sync(client, evaluator, monkeypatch):
+    from app.core.config import settings
+    data = sync_payload()
+    response = client.post("/api/v1/training-sync", json=data)
+    assert response.status_code == 201, response.text
+    assert client.post("/api/v1/training-sync", json=data).status_code == 200
+    assert client.post("/api/v1/training-sync", json={**data, "evacuation_time": 99}).status_code == 409
+    path = "/api/v1/sessions/" + data["session_id"]
+    assert client.get(path).json()["magnitude"] == 10
+    assert len(client.get(path + "/events").json()) == 2
+    url = "/api/v1/training-sync/" + data["session_id"] + "/evaluation"
+    monkeypatch.setattr(settings, "UNITY_AUTO_EVALUATE", False)
+    assert client.post(url).status_code == 403
+    monkeypatch.setattr(settings, "UNITY_AUTO_EVALUATE", True)
+    assert client.post(url).status_code == 201
+    assert client.post(url).status_code == 200
+    assert len(evaluator) == 1
+
+
+def test_unity_fire_and_invalid_payload(client):
+    data = sync_payload()
+    data["emergency_type"] = "fire"
+    data["magnitude"] = 0
+    data["events"][0]["event_type"] = "fire_started"
+    assert client.post("/api/v1/training-sync", json=data).status_code == 201
+    assert client.get("/api/v1/sessions/" + data["session_id"]).json()["magnitude"] is None
+    invalid = sync_payload()
+    invalid["events"] = invalid["events"][:1]
+    assert client.post("/api/v1/training-sync", json=invalid).status_code == 422
+    assert client.post("/api/v1/training-sync", json=sync_payload(), headers={"X-Training-Key": ""}).status_code == 401

@@ -1,6 +1,7 @@
 from app.routers.training import router as training_router
 from app.routers.simulation_event import router as event_router
 from app.routers.evaluation import router as evaluation_router
+from app.routers.training_sync import router as sync_router
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -36,6 +37,7 @@ app.add_middleware(
 app.include_router(training_router)
 app.include_router(event_router)
 app.include_router(evaluation_router)
+app.include_router(sync_router)
 
 
 @app.get("/", tags=["General"])

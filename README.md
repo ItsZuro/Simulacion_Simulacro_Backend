@@ -44,3 +44,14 @@ Usar /health como health check y comprobar /health/db por separado.
 No incluir claves privadas en el frontend estático ni en builds Unity distribuidas públicamente:
 usar credenciales configuradas por operador o un intermediario autenticado.
 La autenticación por clave compartida es para una demo controlada, no reemplaza cuentas y autorización por usuario.
+
+
+## Integracion Unity PC / VR
+
+POST /api/v1/training-sync con X-Training-Key registra participante, sesion finalizada y eventos
+en una transaccion. El mismo UUID y payload se pueden reenviar sin duplicar registros.
+La magnitud simulada admite 4-12; incendio envia 0 y se almacena NULL.
+POST /api/v1/training-sync/{session_id}/evaluation permite solicitar una evaluacion
+con la clave de entrenamiento solo si UNITY_AUTO_EVALUATE=true. Por defecto esta desactivado.
+El limite diario y la reutilizacion de evaluaciones se mantienen. No entregar las claves de
+OpenAI ni del evaluador a Unity. La clave de entrenamiento es para operadores de la demo.

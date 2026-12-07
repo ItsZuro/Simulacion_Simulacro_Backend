@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     AI_DAILY_LIMIT: int = Field(default=20, ge=0, le=1000)
     EVALUATION_API_KEY: str = ""
     TRAINING_API_KEY: str = ""
+    UNITY_AUTO_EVALUATE: bool = False
 
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 

@@ -14,7 +14,9 @@ COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini .
 COPY docker/start.sh ./docker/start.sh
-RUN chmod +x ./docker/start.sh
+RUN sed -i 's/\r$//' ./docker/start.sh \
+    && chmod +x ./docker/start.sh \
+    && sh -n ./docker/start.sh
 USER appuser
 EXPOSE 8000
 

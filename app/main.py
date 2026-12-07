@@ -2,7 +2,12 @@ from app.routers.training import router as training_router
 from app.routers.simulation_event import router as event_router
 from app.routers.evaluation import router as evaluation_router
 from app.routers.training_sync import router as sync_router
-from fastapi import FastAPI, HTTPException
+from app.routers.account import router as account_router
+from app.routers.account_training import router as account_training_router
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -38,6 +43,16 @@ app.include_router(training_router)
 app.include_router(event_router)
 app.include_router(evaluation_router)
 app.include_router(sync_router)
+app.include_router(account_router)
+app.include_router(account_training_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # Never reflect submitted passwords or tokens in validation errors.
+    if request.url.path.startswith('/api/v1/auth/'):
+        return JSONResponse(status_code=422, content={'detail': 'Datos de autenticacion invalidos'})
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.get("/", tags=["General"])

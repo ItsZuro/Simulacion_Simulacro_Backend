@@ -90,3 +90,12 @@ El JWT no se renueva automaticamente; el usuario debe volver a iniciar sesion al
 Los limites de acceso basicos en base de datos protegen contra intentos repetidos, pero antes
 de abrir el registro al publico deben revisarse proteccion de abuso distribuido, recuperacion de
 cuentas, privacidad, verificacion de identidad si procede y almacenamiento seguro de tokens.
+
+
+### Launcher / Unity PC y PCVR
+POST /api/v1/auth/game-token, con Bearer de cuenta, devuelve un JWT de audiencia cebe-training,
+participant_id, username y expires_in. Solo permite POST /api/v1/me/training-sync y POST
+/api/v1/me/sessions/{id}/evaluation; no permite consultar historiales, administración, emitir otros
+tokens ni cerrar sesiones. Hereda expiración y revocación de la sesión de cuenta. No requiere migraciones.
+El token no debe persistirse; reingresar al launcher y abrir Unity de nuevo si vence.
+La evaluación de cuenta requiere AUTH_ACCOUNT_EVALUATION=true y respeta ambas cuotas.

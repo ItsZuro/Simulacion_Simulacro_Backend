@@ -281,3 +281,35 @@ def test_admin_and_login_rate_limit(client, account_config):
     for _ in range(8):
         assert client.post("/api/v1/auth/login", json={"username": "unknown", "password": "incorrect"}).status_code == 401
     assert client.post("/api/v1/auth/login", json={"username": "unknown", "password": "incorrect"}).status_code == 429
+
+
+def test_game_token_isolation_and_revocation(client, account_config, evaluator):
+    from app.core.account_auth import create_account
+    generator = client.app.dependency_overrides[get_db]()
+    db = next(generator)
+    try:
+        create_account(db, "gameadmin", "a-strong-admin-password", "admin")
+    finally:
+        generator.close()
+    login = client.post("/api/v1/auth/login", json={"username": "gameadmin", "password": "a-strong-admin-password"})
+    assert login.status_code == 200
+    account = login.json()["account"]
+    parent = {"Authorization": "Bearer " + login.json()["access_token"], "X-Training-Key": ""}
+    grant = client.post("/api/v1/auth/game-token", headers=parent)
+    assert grant.status_code == 200
+    assert grant.headers["Cache-Control"] == "no-store"
+    assert grant.json()["participant_id"] == account["participant_id"]
+    assert grant.json()["access_token"] != login.json()["access_token"]
+    game = {"Authorization": "Bearer " + grant.json()["access_token"], "X-Training-Key": ""}
+    for route in ("/api/v1/auth/me", "/api/v1/admin/sessions", "/api/v1/me/sessions"):
+        assert client.get(route, headers=game).status_code == 401
+    assert client.post("/api/v1/auth/game-token", headers=game).status_code == 401
+    assert client.post("/api/v1/auth/logout", headers=game).status_code == 401
+    data = sync_payload()
+    assert client.post("/api/v1/me/training-sync", json=data, headers=game).status_code == 403
+    data.update(participant_id=account["participant_id"], alias=account["username"])
+    assert client.post("/api/v1/me/training-sync", json=data, headers=game).status_code == 201
+    assert client.post("/api/v1/me/sessions/" + data["session_id"] + "/evaluation", headers=game).status_code == 201
+    assert client.get("/api/v1/me/sessions", headers=parent).json()[0]["id"] == data["session_id"]
+    assert client.post("/api/v1/auth/logout", headers=parent).status_code == 204
+    assert client.post("/api/v1/me/training-sync", json=data, headers=game).status_code == 401

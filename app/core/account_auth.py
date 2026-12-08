@@ -25,6 +25,7 @@ dummy_hash = hasher.hash("dummy-credential-not-used-for-login")
 bearer = HTTPBearer(auto_error=False, scheme_name="AccountBearer")
 ISSUER = "cebe-backend"
 AUDIENCE = "cebe-account"
+GAME_AUDIENCE = "cebe-training"
 
 
 def require_config():
@@ -119,17 +120,16 @@ def issue_token(db: Session, account: Account):
     return token
 
 
-def current_session(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-    db: Session = Depends(get_db),
-) -> tuple[Account, AccountSession]:
+def _validated_session(credentials, db, audience):
     secret = require_config()
     unauthorized = HTTPException(401, "Sesion invalida o expirada", headers={"WWW-Authenticate": "Bearer"})
     if credentials is None:
         raise unauthorized
     try:
-        claims = jwt.decode(credentials.credentials, secret, algorithms=["HS256"], issuer=ISSUER, audience=AUDIENCE,
+        claims = jwt.decode(credentials.credentials, secret, algorithms=["HS256"], issuer=ISSUER, audience=audience,
                             options={"require": ["sub", "jti", "iat", "exp", "iss", "aud"]})
+        if claims["aud"] != audience:
+            raise ValueError("Unexpected audience")
         account_id, token_id = UUID(claims["sub"]), UUID(claims["jti"])
     except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError):
         raise unauthorized from None
@@ -143,6 +143,43 @@ def current_session(
     if expires <= datetime.now(timezone.utc):
         raise unauthorized
     return account, session
+
+
+def current_session(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> tuple[Account, AccountSession]:
+    return _validated_session(credentials, db, AUDIENCE)
+
+
+def issue_game_token(account: Account, session: AccountSession) -> tuple[str, int]:
+    # Share the revocable parent session, but use a distinct, strictly validated audience.
+    now = datetime.now(timezone.utc)
+    expires = session.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    remaining = int((expires - now).total_seconds())
+    if remaining < 60:
+        raise HTTPException(401, "Inicia sesion nuevamente antes de jugar")
+    token = jwt.encode(
+        {"sub": str(account.id), "jti": str(session.id), "iat": now,
+         "exp": expires, "iss": ISSUER, "aud": GAME_AUDIENCE},
+        require_config(), algorithm="HS256",
+    )
+    return token, remaining
+
+
+def current_training_account(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> Account:
+    # Existing authenticated account clients remain compatible.
+    try:
+        return _validated_session(credentials, db, GAME_AUDIENCE)[0]
+    except HTTPException as exc:
+        if exc.status_code != 401:
+            raise
+    return _validated_session(credentials, db, AUDIENCE)[0]
 
 
 def current_account(auth: tuple[Account, AccountSession] = Depends(current_session)) -> Account:

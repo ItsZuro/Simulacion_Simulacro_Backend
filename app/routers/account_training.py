@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.account_auth import current_account, require_admin, reserve
+from app.core.account_auth import current_account, current_training_account, require_admin, reserve
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.account import Account
@@ -55,7 +55,7 @@ def my_evaluation(session_id: UUID, account: Account = Depends(current_account),
 
 
 @router.post("/me/training-sync", response_model=SyncResponse, status_code=201)
-def sync(data: TrainingSync, response: Response, account: Account = Depends(current_account),
+def sync(data: TrainingSync, response: Response, account: Account = Depends(current_training_account),
          db: Session = Depends(get_db)):
     if data.participant_id != account.participant_id or data.alias != account.username:
         raise HTTPException(403, "El entrenamiento no corresponde a la cuenta")
@@ -67,7 +67,7 @@ def sync(data: TrainingSync, response: Response, account: Account = Depends(curr
 
 
 @router.post("/me/sessions/{session_id}/evaluation", response_model=EvaluationResponse, status_code=201)
-def evaluate(session_id: UUID, response: Response, account: Account = Depends(current_account),
+def evaluate(session_id: UUID, response: Response, account: Account = Depends(current_training_account),
              db: Session = Depends(get_db)):
     owned_session(db, account, session_id)
     if not settings.AUTH_ACCOUNT_EVALUATION:

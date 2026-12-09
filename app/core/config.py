@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     AUTH_ACCOUNT_EVALUATION: bool = False
     AI_ACCOUNT_DAILY_LIMIT: int = Field(default=3, ge=0, le=100)
 
+    N8N_WEBHOOK_URL: str = ""
+    N8N_WEBHOOK_SECRET: str = ""
+
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
     model_config = SettingsConfigDict(

@@ -313,3 +313,37 @@ def test_game_token_isolation_and_revocation(client, account_config, evaluator):
     assert client.get("/api/v1/me/sessions", headers=parent).json()[0]["id"] == data["session_id"]
     assert client.post("/api/v1/auth/logout", headers=parent).status_code == 204
     assert client.post("/api/v1/me/training-sync", json=data, headers=game).status_code == 401
+
+
+def test_n8n_notification_only_for_new_evaluation(client, account_config, evaluator, monkeypatch):
+    from app.routers import account_training
+    from app.services import notifications
+
+    received = []
+    def send(payload):
+        received.append(payload)
+    monkeypatch.setattr(account_config, "N8N_WEBHOOK_URL", "https://example.invalid/webhook/test")
+    monkeypatch.setattr(account_config, "N8N_WEBHOOK_SECRET", "test-only-secret")
+    monkeypatch.setattr(account_training, "notify_training", send)
+    account, headers = register_and_login(client, "notify_test")
+    data = sync_payload()
+    data.update(participant_id=account["participant_id"], alias=account["username"])
+    assert client.post("/api/v1/me/training-sync", json=data, headers=headers).status_code == 201
+    endpoint = "/api/v1/me/sessions/" + data["session_id"] + "/evaluation"
+    assert received == []
+    response = client.post(endpoint, headers=headers)
+    assert response.status_code == 201
+    assert len(received) == 1
+    assert received[0]["session_id"] == data["session_id"]
+    assert received[0]["username"] == account["username"]
+    assert received[0]["score"] == response.json()["score"]
+    assert set(received[0]) == {"session_id", "username", "modality", "emergency_type", "status", "duration_seconds", "score"}
+    assert client.get(endpoint, headers=headers).status_code == 200
+    assert client.post(endpoint, headers=headers).status_code == 200
+    assert len(received) == 1
+
+    # Transport errors must not propagate to the evaluation request.
+    def fail(*args, **kwargs):
+        raise RuntimeError("simulated transport failure")
+    monkeypatch.setattr(notifications.httpx, "Client", fail)
+    notifications.notify_training(received[0])

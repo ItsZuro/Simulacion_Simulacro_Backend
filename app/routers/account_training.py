@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from app.schemas.simulation_event import EventResponse
 from app.schemas.training import ParticipantResponse, SessionResponse
 from app.schemas.training_sync import TrainingSync, SyncResponse
 from app.services.evaluation import EvaluationService
+from app.services.notifications import notify_training
 from app.services.simulation_event import EventService
 from app.services.training import TrainingService
 from app.services.training_sync import TrainingSyncService
@@ -67,13 +68,23 @@ def sync(data: TrainingSync, response: Response, account: Account = Depends(curr
 
 
 @router.post("/me/sessions/{session_id}/evaluation", response_model=EvaluationResponse, status_code=201)
-def evaluate(session_id: UUID, response: Response, account: Account = Depends(current_training_account),
+def evaluate(session_id: UUID, response: Response, background_tasks: BackgroundTasks, account: Account = Depends(current_training_account),
              db: Session = Depends(get_db)):
-    owned_session(db, account, session_id)
+    session = owned_session(db, account, session_id)
     if not settings.AUTH_ACCOUNT_EVALUATION:
         raise HTTPException(403, "Evaluacion de cuentas desactivada")
     result, status = EvaluationService(db).generate(session_id, account_id=account.id)
     response.status_code = status
+    if status == 201 and settings.N8N_WEBHOOK_URL and settings.N8N_WEBHOOK_SECRET:
+        background_tasks.add_task(notify_training, {
+            "session_id": str(session_id),
+            "username": account.username,
+            "modality": {"desktop": "PC", "vr": "VR", "ar": "AR"}.get(session.modality, session.modality),
+            "emergency_type": {"earthquake": "Terremoto", "fire": "Incendio"}.get(session.emergency_type, session.emergency_type),
+            "status": {"completed": "Completado", "failed": "Fallido"}.get(session.status, session.status),
+            "duration_seconds": round(session.evacuation_time, 1) if session.evacuation_time is not None else None,
+            "score": result.score,
+        })
     return result
 
 
